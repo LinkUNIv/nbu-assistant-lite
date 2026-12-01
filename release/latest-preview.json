@@ -1,12 +1,12 @@
 {
-  "versionCode": 3905,
-  "versionName": "0.39.5",
+  "versionCode": 4000,
+  "versionName": "0.40.0",
   "applicationId": "app.nbult.lite.preview",
   "channel": "preview",
-  "apkUrl": "https://github.com/LinkUNIv/nbu-assistant-lite/releases/download/v0.39.5-Preview/nbu-assistant-lite-0.39.5-Preview.apk",
-  "sha256": "88ced0dafd7d88d3bbec09b5359693e45a5c7288301c4123aadc1270155c2fef",
-  "size": 26543881,
-  "notes": "**提醒多了个自检页，提前量可以选**\n\n- 设置里新增「提醒自检」：通知权限、通知渠道、精确闹钟、电池优化、自启动五项逐条标出状态，缺哪项点哪项。\n- 顶部一句话结论：当前能不能正常提醒；能改的开关一键跳转，改不了的（自启动）说明白。\n- 课前提醒的提前量可选 10 / 20 / 30 分钟，默认 30；第二条提醒在第一档的一半时到（30→15，与原行为一致）。",
-  "generatedAt": 1795683091010,
-  "tag": "v0.39.5-Preview"
+  "apkUrl": "https://github.com/LinkUNIv/nbu-assistant-lite/releases/download/v0.40.0-Preview/nbu-assistant-lite-0.40.0-Preview.apk",
+  "sha256": "edf6f1f59fe2807aac19e4f8f2615441aed0ccc0a81a59454f9affe275bb04ba",
+  "size": 26560381,
+  "notes": "**提醒卡片重做，资源包只向上兼容**\n\n- 修复了「上课提醒」卡片的排版问题。\n- 课程提醒时间可使用滑杆调整。\n- 修复「提醒自检」返回页面错误的问题。\n- 资源包只向上兼容，用于后续的进一步维护。",
+  "generatedAt": 1796113087075,
+  "tag": "v0.40.0-Preview"
 }

@@ -27,6 +27,8 @@ class SettingsStore(private val context: Context) {
     private val keyMotionBlur = booleanPreferencesKey("motion_blur")
     private val keyClassReminder = booleanPreferencesKey("class_reminder")
     private val keyReminderLead = intPreferencesKey("reminder_lead_minutes")
+    private val keyReminderLeadSecond = intPreferencesKey("reminder_lead_second_minutes")
+    private val keyReminderSecond = booleanPreferencesKey("reminder_second_enabled")
     private val keyClassLive = booleanPreferencesKey("class_live")
     private val keyTodayShowInactive = booleanPreferencesKey("today_show_inactive")
     private val keyTodayExpanded = booleanPreferencesKey("today_expanded")
@@ -132,7 +134,12 @@ class SettingsStore(private val context: Context) {
             .map { it[keyClassReminder] ?: false }
             .onEach { lastKnownClassReminder = it }
 
-    /** 课前第一档提醒的提前分钟数（10/20/30）。第二档在调度时取一半。 */
+    /**
+     * 课前第一档提醒的提前分钟数（5–60，默认 30）。
+     *
+     * 第二档**不再由它推算**：以前是"取一半"，自定义之后就说不通了（设 60 变成 30 纯噪音），
+     * 现在两档各存各的值。
+     */
     val reminderLeadMinutes: Flow<Int> =
         context.settingsDataStore.data.map {
             (it[keyReminderLead] ?: app.nbult.lite.domain.ReminderPlanner.DEFAULT_LEAD_MINUTES)
@@ -141,6 +148,25 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setReminderLeadMinutes(minutes: Int) {
         context.settingsDataStore.edit { it[keyReminderLead] = minutes.coerceIn(5, 60) }
+    }
+
+    /** 第二档的提前分钟数（默认 15）。 */
+    val reminderLeadSecondMinutes: Flow<Int> =
+        context.settingsDataStore.data.map {
+            (it[keyReminderLeadSecond] ?: app.nbult.lite.domain.ReminderPlanner.DEFAULT_SECOND_MINUTES)
+                .coerceIn(5, 60)
+        }
+
+    suspend fun setReminderLeadSecondMinutes(minutes: Int) {
+        context.settingsDataStore.edit { it[keyReminderLeadSecond] = minutes.coerceIn(5, 60) }
+    }
+
+    /** 是否再提醒一次。关掉就只排第一档 —— 「只提醒一次」就是这个开关。 */
+    val reminderSecondEnabled: Flow<Boolean> =
+        context.settingsDataStore.data.map { it[keyReminderSecond] ?: true }
+
+    suspend fun setReminderSecondEnabled(on: Boolean) {
+        context.settingsDataStore.edit { it[keyReminderSecond] = on }
     }
 
     suspend fun setClassReminder(enabled: Boolean) {

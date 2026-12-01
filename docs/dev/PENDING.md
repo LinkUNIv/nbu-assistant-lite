@@ -60,13 +60,13 @@
 
 ---
 
-# 一、0.40.0 资源包只向上兼容机制（P1）
+# 一、0.40.0 资源包只向上兼容机制（P1，代码完成，待发版）
 
 > 目标：包只保证新版 App 能用，旧版整包跳过；并且把"结构变更"的判断从人脑搬到脚本。
 
-- [ ] `publish-pack.sh` 默认 `minAppVersion = 当版 versionCode`；降门槛必须显式 `PACK_ALLOW_OLD=1` 并打印理由
-- [ ] `SchoolRules.SUPPORTED_SCHEMA` 由"精确相等"改为 `schema <= supported`，与包级 `schema` 语义统一
-- [ ] 首次带 `schema` 的包发布时确认门槛已抬到当版（老 App 不认识 `schema`，只能靠门槛拦）
+- [x] `publish-pack.sh` 默认 `minAppVersion = 当版 versionCode`；降门槛必须显式 `PACK_ALLOW_OLD=1` 并打印理由
+- [x] `SchoolRules.SUPPORTED_SCHEMA` 由"精确相等"改为 `schema <= supported`，与包级 `schema` 语义统一（含单测）
+- [ ] 首次带 `schema` 的包发布时确认门槛已抬到当版（下一次发包即生效）
 - [ ] 顺带评估：ETag / 每日检查 / `cachedApk` 纯函数（见 0.39.5 的三条理由）
 
 ---

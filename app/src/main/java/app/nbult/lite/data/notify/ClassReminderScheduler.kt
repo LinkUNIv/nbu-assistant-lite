@@ -164,16 +164,19 @@ object ClassReminderScheduler {
         }
 
         // 四类时刻：第一档 / 第二档 / 上课 / 下课。取"还没过去"里最早的那个。
-        // 提前量来自设置（10/20/30），第二档取一半 —— 默认 30/15 与老行为一致
-        val leadMinutes = container.settings.reminderLeadMinutes.first()
-        val leadFirst = ReminderPlanner.leadMillis(leadMinutes)
-        val leadSecond = ReminderPlanner.leadMillis(leadMinutes / 2)
-        val candidates = listOf(
-            next.startAt - leadFirst to KIND_LEAD_FIRST,
-            next.startAt - leadSecond to KIND_LEAD_SECOND,
-            next.startAt to KIND_START,
-            next.endAt to KIND_END
-        ).filter { it.first > now + 1_000L }.sortedBy { it.first }
+        // 两档各读各的设置（不再由第一档推算）；关掉第二档就只排一条
+        val firstMinutes = container.settings.reminderLeadMinutes.first()
+        val secondMinutes = container.settings.reminderLeadSecondMinutes.first()
+        val secondEnabled = container.settings.reminderSecondEnabled.first()
+        val leads = ReminderPlanner.leadsToSchedule(firstMinutes, secondEnabled, secondMinutes)
+        val candidates = buildList {
+            leads.forEachIndexed { index, minutes ->
+                val kind = if (index == 0) KIND_LEAD_FIRST else KIND_LEAD_SECOND
+                add(next.startAt - ReminderPlanner.leadMillis(minutes) to kind)
+            }
+            add(next.startAt to KIND_START)
+            add(next.endAt to KIND_END)
+        }.filter { it.first > now + 1_000L }.sortedBy { it.first }
 
         val (at, kind) = candidates.firstOrNull() ?: run {
             AppLog.log("Reminder", "这一节的所有提醒时刻都已过去，等下一节课")

@@ -56,14 +56,24 @@ internal data class SchoolRules(
     val weekSyntax: app.nbult.lite.parser.WeekSyntax = app.nbult.lite.parser.WeekSyntax()
 ) {
     companion object {
+        /**
+         * 本 App 能读到的最高规则结构版本。
+         *
+         * 允许**低于**它的版本：否则每次加一所新学校、把结构抬到 2，四所老学校的
+         * `rules.json` 都要同一天重发，漏一个就整套拒掉。这与包级 `schema` 的语义也统一了：
+         * "App 支持到第几版"，而不是"必须恰好是第几版"。
+         */
         const val SUPPORTED_SCHEMA = 1
+
+        /** 结构版本是否可读。包级 `schema` 用的也是这条规则。 */
+        internal fun schemaSupported(schema: Int): Boolean = schema in 1..SUPPORTED_SCHEMA
 
         fun parse(json: String): SchoolRulesResult {
           return try {
             val root = JSONObject(json)
             val schema = root.optInt("schema", 0)
-            if (schema != SUPPORTED_SCHEMA) {
-                return SchoolRulesResult.Failed("schema 不支持：$schema（当前支持 $SUPPORTED_SCHEMA）")
+            if (!schemaSupported(schema)) {
+                return SchoolRulesResult.Failed("schema 不支持：$schema（当前支持 1..$SUPPORTED_SCHEMA）")
             }
             val id = root.optString("id").trim()
             val name = root.optString("name").trim()

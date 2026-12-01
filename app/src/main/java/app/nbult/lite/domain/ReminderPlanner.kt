@@ -41,15 +41,30 @@ object ReminderPlanner {
 
     val ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
 
-    /**
-     * 第一档提醒的提前分钟数：用户可配 10 / 20 / 30（默认 30）。
-     *
-     * 第二档固定取它的一半（30→15、20→10、10→5）：默认值与 0.39.4 的行为完全一致，
-     * 老用户不会突然少一条提醒。
-     */
+    /** 第一档的默认提前分钟数。 */
     const val DEFAULT_LEAD_MINUTES = 30
 
+    /** 第二档的默认提前分钟数。 */
+    const val DEFAULT_SECOND_MINUTES = 15
+
     fun leadMillis(minutes: Int): Long = minutes.coerceIn(5, 60) * 60_000L
+
+    /**
+     * 这一次要排哪几档提醒。
+     *
+     * 第二档必须**严格早于**第一档（分钟数更小）才有意义：相等会在同一分钟连响两次，
+     * 更大则变成了"第一档之前还有一档"，与命名相反。不满足就只排一档。
+     * 纯数据入口，便于单测。
+     */
+    fun leadsToSchedule(
+        firstMinutes: Int,
+        secondEnabled: Boolean,
+        secondMinutes: Int
+    ): List<Int> = if (secondEnabled && secondMinutes in 5 until firstMinutes) {
+        listOf(firstMinutes, secondMinutes)
+    } else {
+        listOf(firstMinutes)
+    }
 
     private const val LOOK_AHEAD_DAYS = 21
 

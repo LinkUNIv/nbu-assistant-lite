@@ -12,8 +12,30 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Slider
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.mutableFloatStateOf
+import kotlin.math.roundToInt
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,6 +87,14 @@ fun ReminderCard() {
     val liveEnabled by settings.classLive.collectAsStateWithLifecycle(
         initialValue = settings.lastKnownClassLive
     )
+    // 两档提前量各读各的设置：不再由第一档"取一半"推算
+    val leadFirst by settings.reminderLeadMinutes.collectAsStateWithLifecycle(
+        initialValue = app.nbult.lite.domain.ReminderPlanner.DEFAULT_LEAD_MINUTES
+    )
+    val leadSecond by settings.reminderLeadSecondMinutes.collectAsStateWithLifecycle(
+        initialValue = app.nbult.lite.domain.ReminderPlanner.DEFAULT_SECOND_MINUTES
+    )
+    val secondOn by settings.reminderSecondEnabled.collectAsStateWithLifecycle(initialValue = true)
     var awaitingPermission by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -116,8 +146,12 @@ fun ReminderCard() {
             Column(Modifier.weight(1f)) {
                 Text("开启上课提醒", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    text = "开课前 30 分钟与 15 分钟各提醒一次。视机型情况无法完全保证准时。",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = if (secondOn) {
+                        "开课前 $leadFirst 与 $leadSecond 分钟各提醒一次；准时性受机型限制"
+                    } else {
+                        "开课前 $leadFirst 分钟提醒一次；准时性受机型限制"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -147,33 +181,69 @@ fun ReminderCard() {
                     }
                 }
             )
+        }
 
-            // 提前量：第一档可选 10/20/30，第二档取一半（30→15，与老行为一致）。
-            // 只改这一处，调度与通知文案都跟着走 —— 文案里的分钟数是按真实剩余时间算的
-            val leadMinutes by settings.reminderLeadMinutes.collectAsStateWithLifecycle(
-                initialValue = app.nbult.lite.domain.ReminderPlanner.DEFAULT_LEAD_MINUTES
-            )
-            Text("课前提醒", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = "第一条在开课前 $leadMinutes 分钟，第二条在开课前 ${leadMinutes / 2} 分钟",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(10, 20, 30).forEach { minutes ->
-                    FilterChip(
-                        selected = leadMinutes == minutes,
-                        enabled = enabled,
-                        onClick = {
-                            scope.launch {
-                                settings.setReminderLeadMinutes(minutes)
-                                ClassReminderScheduler.rescheduleNow(context)
-                            }
-                        },
-                        label = { Text("$minutes 分钟") }
-                    )
+        // ---- 课前提醒：两档各配各的 ----
+        // 视觉参照 PC 端侧边栏的拖拽条横过来：细轨道 + 竖条手柄 + 密而淡的刻度。
+        // 数字放在标签行右侧，拖动时实时变；松手才落盘并重排。
+        HorizontalDivider()
+        var firstDraft by remember(leadFirst) { mutableIntStateOf(leadFirst) }
+        var secondDraft by remember(leadSecond) { mutableIntStateOf(leadSecond) }
+        LeadRow(label = "课前提醒", minutes = firstDraft)
+        LeadSlider(
+            value = leadFirst,
+            range = 5..60,
+            enabled = enabled,
+            onDraft = { firstDraft = it },
+            onChange = { minutes ->
+                scope.launch {
+                    settings.setReminderLeadMinutes(minutes)
+                    // 第一档被调到比第二档还小时，第二档跟着夹住：否则两条会挤在同一分钟
+                    if (secondOn && leadSecond >= minutes) {
+                        settings.setReminderLeadSecondMinutes((minutes - 5).coerceAtLeast(5))
+                    }
+                    ClassReminderScheduler.rescheduleNow(context)
                 }
             }
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("再提醒一次", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = if (secondOn) {
+                        "开课前 $secondDraft 分钟再响一次"
+                    } else {
+                        "只在这个时间提醒一次"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            SmoothSwitch(
+                checked = secondOn,
+                enabled = enabled,
+                onCheckedChange = { on ->
+                    scope.launch {
+                        settings.setReminderSecondEnabled(on)
+                        ClassReminderScheduler.rescheduleNow(context)
+                    }
+                }
+            )
+        }
+        if (secondOn) {
+            LeadRow(label = "第二次", minutes = secondDraft)
+            LeadSlider(
+                value = leadSecond,
+                range = 5..(leadFirst - 1).coerceAtLeast(5),
+                enabled = enabled,
+                onDraft = { secondDraft = it },
+                onChange = { minutes ->
+                    scope.launch {
+                        settings.setReminderLeadSecondMinutes(minutes)
+                        ClassReminderScheduler.rescheduleNow(context)
+                    }
+                }
+            )
         }
 
         if (!notificationsOk) {
@@ -345,3 +415,152 @@ private fun openPromotionSettings(context: android.content.Context) {
     }
 }
 
+/**
+ * 分钟滑杆。
+ *
+ * 拖动过程中每帧都写 DataStore 会把磁盘打满，所以先在本地下草稿，
+ * **松手时**才提交并重排 —— 拖到 45 与停在 30 的中间态不该产生 15 次重排。
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun LeadSlider(
+    value: Int,
+    range: IntRange,
+    enabled: Boolean,
+    onDraft: (Int) -> Unit,
+    onChange: (Int) -> Unit
+) {
+    var draft by remember(value) { mutableFloatStateOf(value.toFloat()) }
+    // 上一次已经"报过"的整数值：只有跨过一刻钟才震一次、回调一次，
+    // 否则手指在一个刻度内抖动会连着震十几下
+    var lastReported by remember(value) { mutableIntStateOf(value) }
+    val low = range.first
+    val high = range.last.coerceAtLeast(low)
+    val view = LocalView.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Slider(
+        value = draft.coerceIn(low.toFloat(), high.toFloat()),
+        onValueChange = { raw ->
+            draft = raw
+            val minutes = raw.roundToInt().coerceIn(low, high)
+            if (minutes != lastReported) {
+                lastReported = minutes
+                // CLOCK_TICK 是系统给"滑杆/时间选择"准备的刻度反馈，比 TextHandleMove 更贴切
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                onDraft(minutes)
+            }
+        },
+        // 轨道变细之后满宽不再压人；32dp 是为了收掉 Material 默认的 48dp 触控留白
+        modifier = Modifier.fillMaxWidth().height(32.dp),
+        interactionSource = interaction,
+        valueRange = low.toFloat()..high.toFloat(),
+        steps = (high - low - 1).coerceAtLeast(0),
+        enabled = enabled,
+        // 默认轨道/滑块全部透明：视觉完全交给下面的自绘，避免默认那圈粗轨道与阴影透出来
+        colors = SliderDefaults.colors(
+            activeTrackColor = Color.Transparent,
+            inactiveTrackColor = Color.Transparent,
+            thumbColor = Color.Transparent,
+            activeTickColor = Color.Transparent,
+            inactiveTickColor = Color.Transparent
+        ),
+        thumb = { ThinThumb(enabled, pressed) },
+        track = { state -> ThinTrack(state, low, high) },
+        onValueChangeFinished = {
+            val minutes = draft.roundToInt().coerceIn(low, high)
+            draft = minutes.toFloat()
+            if (minutes != value) onChange(minutes)
+        }
+    )
+}
+
+/**
+ * 自绘轨道：1.5dp 细线 + 两级淡刻度（每分钟一根，每 5 分钟加高）。
+ *
+ * 参照 PC 端侧边栏的拖拽条横过来：刻度密而淡，只用来"看出大概位置"，
+ * 不该像尺子一样抢眼。Material 默认那排圆点粗细一致、56 个挤在一起，反而更乱。
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ThinTrack(state: SliderState, low: Int, high: Int) {
+    val active = MaterialTheme.colorScheme.primary.copy(alpha = 0.60f)
+    val inactive = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
+    val tickMinor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f)
+    val tickMajor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+    Canvas(Modifier.fillMaxWidth().height(12.dp)) {
+        val cy = size.height / 2f
+        val stroke = 1.5.dp.toPx()
+        drawLine(inactive, Offset(0f, cy), Offset(size.width, cy), stroke, StrokeCap.Round)
+        val span = (high - low).toFloat().coerceAtLeast(1f)
+        val fraction = ((state.value - low) / span).coerceIn(0f, 1f)
+        if (fraction > 0f) {
+            drawLine(active, Offset(0f, cy), Offset(size.width * fraction, cy), stroke, StrokeCap.Round)
+        }
+        var minute = low
+        val minorHalf = 1.25.dp.toPx()
+        val majorHalf = 2.5.dp.toPx()
+        while (minute <= high) {
+            val major = (minute - low) % 5 == 0
+            val half = if (major) majorHalf else minorHalf
+            val x = size.width * ((minute - low) / span)
+            drawLine(
+                color = if (major) tickMajor else tickMinor,
+                start = Offset(x, cy - half),
+                end = Offset(x, cy + half),
+                strokeWidth = 1.dp.toPx()
+            )
+            minute += 1
+        }
+    }
+}
+
+@Composable
+private fun ThinThumb(enabled: Boolean, pressed: Boolean) {
+    // 竖条手柄：侧边栏的拖拽条横过来就是这个形状。按下时略微变宽，不加阴影
+    val width by animateDpAsState(if (pressed) 3.dp else 2.dp, label = "thumbWidth")
+    Box(
+        Modifier
+            .width(width)
+            .height(14.dp)
+            .background(
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                },
+                shape = RoundedCornerShape(1.dp)
+            )
+    )
+}
+
+/**
+ * 标签在左、当前值在右。
+ *
+ * 与 PC 侧边栏「名称 —— 当前值」的排法一致：值固定在同一列，
+ * 拖动时只有数字在变，眼睛不用追着走。
+ */
+@Composable
+private fun LeadRow(label: String, minutes: Int) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "$minutes",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = " 分钟",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}

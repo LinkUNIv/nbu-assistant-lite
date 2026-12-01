@@ -393,7 +393,7 @@ fun AppRoot() {
                         timetableVm = timetableVm,
                         onOpenDebug = { navController.navigateOnce("debug") },
                         onOpenAppearance = { navController.navigateOnce("settings/appearance") },
-                        onNavigateSection = { navController.navigateOnce("settings/$it") }
+                        onNavigateSection = { section -> navController.navigateOnce(settingsRoute(section)) }
                     )
                 }
             }
@@ -430,13 +430,30 @@ fun AppRoot() {
                     )
                 }
             }
+            // 「提醒自检」必须是独立 destination。
+            // 它原本走 settings/{section}（同一个 destination、只换参数），而 navigateOnce 用的是
+            // launchSingleTop —— 按 destination 判重，于是「上课提醒」被顶掉，返回直接跳回设置主页。
+            composable("settings/reminder-health") {
+                PageEnterEffect(enabled = motionBlur) {
+                    SettingsScreen(
+                        timetableVm = timetableVm,
+                        onOpenDebug = { navController.navigateOnce("debug") },
+                        onOpenAppearance = { navController.navigateOnce("settings/appearance") },
+                        onNavigateSection = { section ->
+                            navController.navigateOnce(settingsRoute(section))
+                        },
+                        onBack = { navController.popBackStack() },
+                        section = "reminderhealth"
+                    )
+                }
+            }
             composable("settings/{section}") { entry ->
                 PageEnterEffect(enabled = motionBlur) {
                     SettingsScreen(
                         timetableVm = timetableVm,
                         onOpenDebug = { navController.navigateOnce("debug") },
                         onOpenAppearance = { navController.navigateOnce("settings/appearance") },
-                        onNavigateSection = { navController.navigateOnce("settings/$it") },
+                        onNavigateSection = { section -> navController.navigateOnce(settingsRoute(section)) },
                         onBack = { navController.popBackStack() },
                         section = entry.arguments?.getString("section")
                     )
@@ -555,3 +572,7 @@ fun AppRoot() {
 private fun NavController.navigateOnce(route: String) {
     navigate(route) { launchSingleTop = true }
 }
+
+/** 设置分区 → 路由。只有「提醒自检」是独立页面，其余都走 settings/{section}。 */
+private fun settingsRoute(section: String): String =
+    if (section == "reminderhealth") "settings/reminder-health" else "settings/$section"

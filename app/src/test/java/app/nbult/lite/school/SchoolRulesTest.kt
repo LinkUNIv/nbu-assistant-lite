@@ -98,6 +98,14 @@ class SchoolRulesTest {
     }
 
     @Test
+    fun `schema 只要不高于支持版本即可读`() {
+        // 允许低于当前版本：以后结构升到 2，老学校的 1 仍然能读，不必四校同时重发
+        assertTrue(SchoolRules.schemaSupported(1))
+        assertFalse(SchoolRules.schemaSupported(0))
+        assertFalse(SchoolRules.schemaSupported(SchoolRules.SUPPORTED_SCHEMA + 1))
+    }
+
+    @Test
     fun `schema 版本不符会被拒绝`() {
         val json = readAsset("schools/nbu/rules.json").replace("\"schema\": 1", "\"schema\": 99")
         val result = SchoolRules.parse(json)

@@ -46,10 +46,9 @@ echo "==> 内容源：$SRC"
 (cd "$SRC" && find . -type f | sed 's|^\./||' | sort | sed 's/^/    /')
 
 # ---- 门槛：只向上兼容 ----
-# 设计意图：包**不保证**旧 App 能读。所以门槛不该靠人记得传环境变量：
-#   · 结构没变（PACK_SCHEMA 未超过上一版）→ 沿用上一版门槛，旧版继续拿到内容更新
-#   · 结构变了（PACK_SCHEMA 变大）        → 门槛强制抬到当版 App，旧版整包跳过
-#   · 显式 PACK_MIN_APP=...              → 允许，但这是"向下兼容"，会打警告
+# 设计意图：资源包只保证**当版 App** 能读。默认把门槛抬到当版 versionCode，旧版整包跳过。
+# 要向下兼容必须显式 PACK_ALLOW_OLD=1 并给出 PACK_MIN_APP —— 让"忘传环境变量"不再等于
+# "自动向下兼容"，这是 0.39.x 之前最大的漏洞。
 APP_CODE=$(sed -n 's/^[[:space:]]*versionCode *= *\([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -1)
 APP_NAME=$(sed -n 's/^[[:space:]]*versionName *= *"\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
 if [ -z "$APP_CODE" ]; then
@@ -57,31 +56,21 @@ if [ -z "$APP_CODE" ]; then
   exit 1
 fi
 SCHEMA="${PACK_SCHEMA:-1}"
-PREV_URL="https://raw.githubusercontent.com/LinkUNIv/nbu-assistant-lite/packs/latest.json"
-PREV_SCHEMA=""
-PREV_MIN=""
-if PREV_JSON=$(curl -fsSL --max-time 10 "$PREV_URL" 2>/dev/null); then
-  read -r PREV_SCHEMA PREV_MIN <<<"$(printf '%s' "$PREV_JSON" | python -c "
-import json,sys
-d=json.load(sys.stdin)
-print(d.get('schema',1), d.get('minAppVersion',0))
-" 2>/dev/null)"
-fi
 
-if [ -n "${PACK_MIN_APP:-}" ]; then
+if [ "${PACK_ALLOW_OLD:-0}" = "1" ]; then
+  if [ -z "${PACK_MIN_APP:-}" ]; then
+    echo "PACK_ALLOW_OLD=1 需要同时指定 PACK_MIN_APP=<versionCode>" >&2
+    exit 1
+  fi
   MIN_APP="$PACK_MIN_APP"
-  echo "！显式指定 minAppVersion=$MIN_APP —— 这是向下兼容，旧版会吃到这个包"
-elif [ -n "$PREV_SCHEMA" ] && [ "$SCHEMA" -le "$PREV_SCHEMA" ]; then
-  MIN_APP="${PREV_MIN:-0}"
-  [ "$MIN_APP" -le 0 ] && MIN_APP="$APP_CODE"
-  echo "==> 包结构未变（schema $SCHEMA），沿用门槛 minAppVersion=$MIN_APP"
+  echo "！向下兼容：minAppVersion=$MIN_APP（当版 $APP_CODE / $APP_NAME）—— 旧版会吃到这个包"
+  echo "！请把理由写进本次发布记录，别让它变成默认行为"
 else
   MIN_APP="$APP_CODE"
-  if [ -n "$PREV_SCHEMA" ]; then
-    echo "！包结构 $PREV_SCHEMA → $SCHEMA：门槛强制抬到 $MIN_APP（App $APP_NAME），旧版将整包跳过"
-  else
-    echo "！读不到上一版清单，按最严处理：门槛 = 当版 $MIN_APP（App $APP_NAME）"
+  if [ -n "${PACK_MIN_APP:-}" ]; then
+    echo "！忽略 PACK_MIN_APP=$PACK_MIN_APP：只向上兼容。确实要让旧版也读，请加 PACK_ALLOW_OLD=1"
   fi
+  echo "==> 只向上兼容：minAppVersion=$MIN_APP（App $APP_NAME），旧版将整包跳过"
 fi
 export PACK_MIN_APP="$MIN_APP"
 export PACK_SCHEMA="$SCHEMA"

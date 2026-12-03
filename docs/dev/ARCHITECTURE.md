@@ -54,6 +54,29 @@
 - 断网仍能看课表：数据在 Room，只有资讯 / 校历原图 / 更新 / 资源包需要网络。
 - 资源包更新后**不会重算已导入的课表**：课表是解析后入库的，包只影响「以后怎么解析」。
 
+### 3.1 四条主链路
+
+| 链路 | 起点 → 终点 | 关键点 |
+|---|---|---|
+| 导入 | 文件 → `TimetableParser.parseFile` → `ParseResult` → `ImportPreview` → Room | Excel/Word 共用 `GridParser`；PDF 先 `GridLocator` 切格子、再 `CellInterpreter` 造课；**确认前不写库** |
+| 资源包 | `latest.json` → `ResourcePackChecker` → `files/<ver>/` → `PackGuards` → `state.json` | 先解到临时目录，校验通过才原子切换；保留两版可回退 |
+| 更新 | 静态清单（raw → jsDelivr）→ 必要时 Release API → 下载 → 安装 | `.part` + `Range` 续传 + sha256 + `.ok` 标记；缺校验值的清单一律不认 |
+| 提醒 | 课表变化 → 重排 → `AlarmManager` 单条待发 | 四个时刻取最早（两档 / 上课 / 下课），触发即排下一条；常驻通知用 `CHRONOMETER` 让系统自绘 |
+
+### 3.2 PDF 解析的两层（0.40.2 起）
+
+```
+fragments ──GridLocator──> Cell(day, page, top, text) ──CellInterpreter──> ParsedSlot
+```
+
+- **定位层**只回答"哪一天的哪一格、原文是什么"：表头认列、行聚类、格内合并、表格线切格。
+  它不做任何语义判断，连页眉也照样产出格子。
+- **解释层**只回答"这段字是不是一门课"：正则、周次、教师/地点拆分、一格多课。
+- 门面 `PdfLayoutParser.parse()` 保留原签名，内部就是这两步 —— 单测与自检不用跟着改。
+
+**为什么这么拆**：改版式（几何）和改字段规则（语义）是两类改动，混在 618 行里时，
+改一个字段也得先看懂坐标。0.40.3 的布局声明化只声明几何，语义继续吃 `cellRegex`。
+
 ---
 
 ## 4. 事实源与三个「作息」
@@ -72,6 +95,18 @@
 
 **改作息必须写库才生效**，唯一写入口是 `AppContainer.alignPeriods()`（切学校、启动、恢复出厂三处共用）。
 `period_time` 没有 schoolId，所以「谁写的」记在 `SchoolPreference.appliedPeriodPreset`，切回来按来源还原。
+
+### 4.1 多校数据归属（0.40.1）
+
+`term` / `course` / `news` 都有 `schoolId`，查询按当前学校过滤：
+
+- 学期：`WHERE isCurrent = 1 AND schoolId = :schoolId`；`clearCurrentFlag` **只清本校**
+- 计数、停课调课：先经 `term` 子查询限定学校，再取 `course_slot` / `slot_override`
+- 历史数据：启动时 `SchoolBackfill` 只认「库里全是 `nbu`、当前不是 `nbu`」这一种情况，
+  改判给当前学校；其余一律不动
+
+**为什么必须按校清 `isCurrent`**：全局 `UPDATE term SET isCurrent = 0` 会顺手抹掉别的学校的"当前学期"
+标记，切回去就是空课表 —— 这正是 0.40.1 之前"切校课表串了"的另一半原因。
 
 ---
 
@@ -111,11 +146,18 @@
 - **新增可选参数**：有默认值、旧行为等价 → 不抬门槛，旧 App 照常吃内容。这是"内容热更"的价值所在。
 - **改变结构或语义**：目录布局变、字段含义变、必填变可选的**反面** → 必须抬门槛，旧版整包跳过。
 
-门槛有两个：`schema`（结构版本，App 自己判定，结构一变就 +1）与 `minAppVersion`（App 版本，
-靠人判断）。`publish-pack.sh` 会在 `schema` 变大时自动把 `minAppVersion` 抬到当版。
+门槛有两个：`schema`（结构版本，App 自己判定，结构一变就 +1）与 `minAppVersion`（App 版本）。
 
-**`schema` 的局限**：已装机的 0.39.2 及更早版本不认识这个字段，照样会应用。历史欠账收不回来，
-机制只从 0.39.3 起生效；第一次带 `schema` 的包若要拦老版本，仍须同时抬 `minAppVersion`。
+**0.40.0 起默认「只向上兼容」**：`publish-pack.sh` 不带参数时直接把 `minAppVersion` 设为当版
+`versionCode`，旧版整包跳过；要向下兼容必须 `PACK_ALLOW_OLD=1` 并同时给 `PACK_MIN_APP`，
+**只传 `PACK_MIN_APP` 会被忽略并提示**。旧行为（`schema` 没变就沿用上一版门槛）已废弃 ——
+它让"忘传环境变量"悄悄等于"自动向下兼容"。
+
+**代价要认**：内容修正类更新也会一起拦掉旧版，用户只能先升级 App。
+所以"改动是否为结构变更"不再是判断门槛的依据，唯一的问题是"要不要让旧版也读到"。
+
+**`schema` 的局限**：已装机的 0.39.2 及更早版本不认识这个字段，照样会应用。机制从 0.39.3 起生效；
+0.40.0 起门槛默认抬到当版，这条历史欠账不再需要单独处理。
 
 **一条例外值得记**：公告（`announcements.json`）走的是**逐条丢弃**而不是整包原子——
 公告是附加信息，一条写错不该把校历作息一起拒掉。这是全局唯一允许部分失效的数据类型。
@@ -156,7 +198,7 @@
 | 启动做了什么 | `NbuLiteApp.kt` 的 `AppContainer` / `NbuLiteApp.onCreate` |
 | 切学校怎么生效 | `AppContainer.switchSchool` → `SchoolContext.switchTo` → `alignPeriods` |
 | 作息该不该写 | `school/PeriodPresetPolicy.kt`（纯判定，有单测） |
-| 课表怎么解析 | `parser/TimetableParser` → `FieldExtractor` / `WeekParser` / `pdf/` |
-| 数据表结构 | `data/db/Entities.kt`（DB 版本 6） |
+| 课表怎么解析 | `parser/TimetableParser` → `FieldExtractor` / `WeekParser`；PDF 再走 `pdf/GridLocator` → `pdf/CellInterpreter` |
+| 数据表结构 | `data/db/Entities.kt`（DB 版本 8，6 张表） |
 | 什么能热更 | 本文第 5 节 + `data/pack/ResourcePackChecker.kt` |
 | 网络能去哪 | `net/HostWhitelistInterceptor.kt`（白名单是唯一阀门） |

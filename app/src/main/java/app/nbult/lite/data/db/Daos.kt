@@ -11,14 +11,16 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface TimetableDao {
 
-    @Query("SELECT * FROM term WHERE isCurrent = 1 LIMIT 1")
-    fun observeCurrentTerm(): Flow<Term?>
+    /** 只认本校的当前学期：跨校混排就是"切了学校课表没变"的根源。 */
+    @Query("SELECT * FROM term WHERE isCurrent = 1 AND schoolId = :schoolId LIMIT 1")
+    fun observeCurrentTerm(schoolId: String): Flow<Term?>
 
-    @Query("SELECT * FROM term WHERE isCurrent = 1 LIMIT 1")
-    suspend fun currentTerm(): Term?
+    @Query("SELECT * FROM term WHERE isCurrent = 1 AND schoolId = :schoolId LIMIT 1")
+    suspend fun currentTerm(schoolId: String): Term?
 
-    @Query("UPDATE term SET isCurrent = 0")
-    suspend fun clearCurrentFlag()
+    /** 只清本校的当前标记。全局清会把别的学校的课表一并"下架"。 */
+    @Query("UPDATE term SET isCurrent = 0 WHERE schoolId = :schoolId")
+    suspend fun clearCurrentFlag(schoolId: String)
 
     @Insert
     suspend fun insertTerm(term: Term): Long
@@ -47,9 +49,12 @@ interface TimetableDao {
     @Query("SELECT * FROM course_slot WHERE id = :id")
     suspend fun slotById(id: Long): CourseSlot?
 
-    /** 有没有导入过任何课表。没有的话，校历和签到入口都不该被拉起。 */
-    @Query("SELECT COUNT(*) FROM course_slot")
-    suspend fun countSlots(): Int
+    /** 本校有没有导入过课表。没有的话，校历和签到入口都不该被拉起。 */
+    @Query(
+        "SELECT COUNT(*) FROM course_slot WHERE termId IN " +
+            "(SELECT id FROM term WHERE schoolId = :schoolId)"
+    )
+    suspend fun countSlots(schoolId: String): Int
 
     @Update
     suspend fun updateSlot(slot: CourseSlot)
@@ -76,8 +81,11 @@ interface TimetableDao {
     @Insert
     suspend fun insertSlot(slot: CourseSlot): Long
 
-    @Query("SELECT COUNT(*) FROM course_slot")
-    suspend fun slotCount(): Int
+    @Query(
+        "SELECT COUNT(*) FROM course_slot WHERE termId IN " +
+            "(SELECT id FROM term WHERE schoolId = :schoolId)"
+    )
+    suspend fun slotCount(schoolId: String): Int
 
     @Query("SELECT * FROM period_time ORDER BY idx")
     fun observePeriods(): Flow<List<PeriodTime>>
@@ -91,8 +99,14 @@ interface TimetableDao {
 
     // ---- 停课 / 调课 ----
 
-    @Query("SELECT * FROM slot_override")
-    fun observeOverrides(): Flow<List<SlotOverride>>
+    /** 停课/调课只读本校的：别的学校的 override 与本校 slot 无关，读进来只会添乱。 */
+    @Query(
+        "SELECT o.* FROM slot_override o " +
+            "JOIN course_slot s ON o.slotId = s.id " +
+            "JOIN term t ON s.termId = t.id " +
+            "WHERE t.schoolId = :schoolId"
+    )
+    fun observeOverrides(schoolId: String): Flow<List<SlotOverride>>
 
     @Query("SELECT * FROM slot_override WHERE slotId = :slotId")
     suspend fun overridesOfSlot(slotId: Long): List<SlotOverride>
@@ -109,8 +123,22 @@ interface TimetableDao {
     @Query("DELETE FROM slot_override WHERE id = :id")
     suspend fun deleteOverrideById(id: Long)
 
-    @Query("DELETE FROM slot_override")
-    suspend fun clearOverrides()
+    @Query(
+        "DELETE FROM slot_override WHERE slotId IN " +
+            "(SELECT s.id FROM course_slot s JOIN term t ON s.termId = t.id WHERE t.schoolId = :schoolId)"
+    )
+    suspend fun clearOverridesOfSchool(schoolId: String)
+
+    // ---- 多校数据归属修正（0.40.1 一次性回填）----
+
+    @Query("SELECT DISTINCT schoolId FROM term")
+    suspend fun distinctTermSchools(): List<String>
+
+    @Query("UPDATE term SET schoolId = :to WHERE schoolId = :from")
+    suspend fun reassignTerms(from: String, to: String)
+
+    @Query("UPDATE course SET schoolId = :to WHERE schoolId = :from")
+    suspend fun reassignCourses(from: String, to: String)
 }
 
 @Dao

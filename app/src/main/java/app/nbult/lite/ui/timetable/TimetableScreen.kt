@@ -238,7 +238,29 @@ fun TimetableScreen(vm: TimetableViewModel) {
                                 )
                             }
 
-                            if (state.currentWeekEntries.isEmpty()) {
+                            if (state.term == null) {
+                                // 切到一所没有课表的学校：这里原本显示「本周没有课程」，
+                                // 还叫人去切周次 —— 那是误导，根本还没有课表。
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Column(Modifier.padding(12.dp)) {
+                                        Text("这所学校还没有课表", style = MaterialTheme.typography.labelMedium)
+                                        Text(
+                                            text = "导入本校课表后会显示在这里，和其它学校互不影响",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        TextButton(onClick = { showImport = true }) {
+                                            Text("导入课表")
+                                        }
+                                    }
+                                }
+                            } else if (state.currentWeekEntries.isEmpty()) {
                                 Surface(
                                     color = MaterialTheme.colorScheme.surfaceVariant,
                                     shape = RoundedCornerShape(10.dp),

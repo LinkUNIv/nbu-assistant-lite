@@ -28,19 +28,23 @@ internal class PdfImporter(
             throw ParseException("当前学校未配置 PDF 导入规则")
         }
 
-        // 文字层优先；没有文字层、或学校规则要求识图时，渲染成图再 OCR。
-        // 识图这条路的坐标也会换算回 PDF 点空间，因此后面的列锚/行距/正则照用。
-        var fragments = if (pdf.ocr) emptyList() else extractor.extract(bytes, pdf.tuning.wordGapRatio)
+        // 取词源二选一：文本层优先；规则强制识图时直接走识图。
+        // 两条路的坐标都会换算回 PDF 点空间，因此后面的列锚/行距/正则照用。
+        val textSource = TextLayerSource(extractor, pdf.tuning.wordGapRatio)
+        val ocrSource = OcrLayerSource(ocrExtractor)
+        var source: FragmentSource = if (pdf.ocr) ocrSource else textSource
+        var fragments = source.extract(bytes)
+        if (fragments.isEmpty() && !pdf.ocr) {
+            AppLog.log("Parse", "无可用文字层，改用识图")
+            source = ocrSource
+            fragments = source.extract(bytes)
+        }
         AppLog.log(
             "Parse",
-            "路由：规则ocr=${pdf.ocr} cellSource=${pdf.cellSource} multiCourse=${pdf.multiCourse} " +
+            "路由：取词源=${source.id} cellSource=${pdf.cellSource} multiCourse=${pdf.multiCourse} " +
                 "groupByCourseCode=${pdf.groupByCourseCode} rowGap=${pdf.rowGapPt} " +
-                "文字层片段=${fragments.size}"
+                "片段=${fragments.size}"
         )
-        if (fragments.isEmpty()) {
-            AppLog.log("Parse", "无可用文字层，改用识图")
-            fragments = kotlinx.coroutines.runBlocking { ocrExtractor.extract(bytes) }
-        }
         if (fragments.isEmpty()) {
             throw ParseException("这份 PDF 既没有文字层，识图也没读到内容，请换一份导出文件")
         }

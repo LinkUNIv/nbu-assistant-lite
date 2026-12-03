@@ -47,7 +47,10 @@ class AppContainer(context: Context) {
     val highlightedWidgetCourse = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     val pendingWeekJump = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
     val termStartResolver: TermStartResolver by lazy { TermStartResolver(appContext) }
-    val timetableRepository: TimetableRepository by lazy { TimetableRepository(database, settings) }
+    val timetableRepository: TimetableRepository by lazy {
+        // 传 lambda：切校后容器不重建，读时才取当前学校 id
+        TimetableRepository(database, settings) { schoolContext.id }
+    }
     /**
      * 学校上下文。规则、作息、PDF 参数都挂在它上面，切换学校时整体替换 ——
      * 这样不必重启进程（以前是 lazy 一次定死，只能杀进程重来）。
@@ -188,6 +191,14 @@ class NbuLiteApp : Application() {
         container.alignPeriods("启动")
 
         appScope.launch {
+            // 先修历史数据归属，再让其它模块查课表：外校用户升级后不该先看到一帧空课表
+            runCatching {
+                app.nbult.lite.data.db.SchoolBackfill.runIfNeeded(
+                    applicationContext,
+                    container.database.timetableDao(),
+                    container.schoolContext.id
+                )
+            }
             container.database.ensureDefaultPeriods()
             AppLog.houseKeeping(applicationContext)
             val savedOffset = container.settings.timeOffset.first()

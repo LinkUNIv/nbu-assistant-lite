@@ -19,7 +19,14 @@ import kotlinx.coroutines.flow.flowOf
 @OptIn(ExperimentalCoroutinesApi::class)
 class TimetableRepository(
     private val database: AppDatabase,
-    private val settings: SettingsStore
+    private val settings: SettingsStore,
+    /**
+     * 当前学校 id。
+     *
+     * 用 lambda 而不是构造时取值：切校后容器不重建，仓库若把 id 固化成字段，
+     * 切回宁大时仍会拿湘潭的 id 去查。默认 `nbu` 仅为单测方便。
+     */
+    private val schoolId: () -> String = { "nbu" }
 ) {
 
     private val dao = database.timetableDao()
@@ -60,9 +67,9 @@ class TimetableRepository(
 
     fun observeSnapshot(): Flow<Snapshot> =
         combine(
-            dao.observeCurrentTerm(),
+            dao.observeCurrentTerm(schoolId()),
             dao.observePeriods(),
-            dao.observeOverrides()
+            dao.observeOverrides(schoolId())
         ) { term, periods, overrides -> Triple(term, periods, overrides) }
             .flatMapLatest { (term, periods, overrides) ->
                 if (term == null) {
@@ -136,6 +143,8 @@ class TimetableRepository(
                     name = name,
                     teacher = first.teacher,
                     colorSeed = name.hashCode() and 0x7fffffff,
+                    // 课程也记下归属学校：将来按校统计/清理时不必再回表 join
+                    schoolId = schoolId(),
                     // 课程性质：能抽到就存下来，「公选课」开关据此自动打勾
                     category = slots.firstOrNull { it.category.isNotBlank() }?.category.orEmpty()
                 )
@@ -158,16 +167,23 @@ class TimetableRepository(
     }
 
     suspend fun ensureTerm(name: String, startEpochDay: Long, totalWeeks: Int): Long {
-        val existing = dao.currentTerm()
+        val existing = dao.currentTerm(schoolId())
         if (existing != null) {
             if (existing.startEpochDay != startEpochDay || existing.totalWeeks != totalWeeks) {
                 dao.updateTerm(existing.copy(startEpochDay = startEpochDay, totalWeeks = totalWeeks))
             }
             return existing.id
         }
-        dao.clearCurrentFlag()
+        // 只清本校：别的学校的学期该继续是"当前"，切回去才能直接看到
+        dao.clearCurrentFlag(schoolId())
         return dao.insertTerm(
-            Term(name = name, startEpochDay = startEpochDay, totalWeeks = totalWeeks, isCurrent = true)
+            Term(
+                name = name,
+                startEpochDay = startEpochDay,
+                totalWeeks = totalWeeks,
+                isCurrent = true,
+                schoolId = schoolId()
+            )
         )
     }
 
@@ -176,10 +192,10 @@ class TimetableRepository(
     suspend fun setPublicCourseOverride(courseId: Long, value: Boolean?) =
         dao.setPublicCourseOverride(courseId, value)
 
-    suspend fun currentTerm(): Term? = dao.currentTerm()
+    suspend fun currentTerm(): Term? = dao.currentTerm(schoolId())
 
     /** 一条课表记录都没有。空课表时不必加载校历，也不必显示点名入口。 */
-    suspend fun hasAnySlot(): Boolean = dao.countSlots() > 0
+    suspend fun hasAnySlot(): Boolean = dao.countSlots(schoolId()) > 0
 
     suspend fun addCourse(
         termId: Long,
@@ -196,7 +212,8 @@ class TimetableRepository(
                 termId = termId,
                 name = name,
                 teacher = teacher,
-                colorSeed = name.hashCode() and 0x7fffffff
+                colorSeed = name.hashCode() and 0x7fffffff,
+                schoolId = schoolId()
             )
         )
         dao.insertSlot(
@@ -238,11 +255,11 @@ class TimetableRepository(
     }
 
     suspend fun clearAll() {
-        val term = dao.currentTerm() ?: return
-        dao.clearOverrides()
+        val term = dao.currentTerm(schoolId()) ?: return
+        dao.clearOverridesOfSchool(schoolId())
         dao.deleteSlots(term.id)
         dao.deleteCourses(term.id)
     }
 
-    suspend fun slotCount(): Int = dao.slotCount()
+    suspend fun slotCount(): Int = dao.slotCount(schoolId())
 }

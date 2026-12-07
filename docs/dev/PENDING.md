@@ -115,7 +115,10 @@
 - [x] minSdk 24 → 26：Lint 报 63 条 NewApi，根因是同一处（7.x 上提醒/签到/PDF 解析会崩）
 - [x] Lint 进构建与 CI（`lint { baseline + abortOnError }`），存量 87 条冻结
 - [x] 修三类告警：`MissingPermission`、`StaticFieldLeak`（按设计保留）、`TrustAllX509TrustManager`（三方依赖）
-- [ ] ⛔ 待输入：两校教务导出的课表原件（PDF / Excel / Word 均可）+ 作息与校历
+- [x] **温州商学院已适配**：行式版式（`layout.pattern = daily`），规则在 `pack-src/schools/wzbc/`，
+      夹具 `wzbc_fragments.tsv` + `WzbcFixtureTest` 5 项；**尚未随包发布**
+- [ ] ⛔ 江苏科技大学：PDF 无文字层（0 段），须走识图或换导出件，暂不可适配
+- [ ] ⛔ 待输入：两校作息与校历（温商缺作息，排课时间按默认节次）
 - [ ] 每校一份 `rules.json`：`layout` 声明 / `cellRegex` / `weekSyntax` / 作息时段
 - [ ] 脱敏夹具 `fixtures/<id>.tsv` + `schools/<id>/selftest.json`，调试面板自检通过
 - [ ] 发资源包（`publish-pack.sh` 会把门槛自动抬到当版）

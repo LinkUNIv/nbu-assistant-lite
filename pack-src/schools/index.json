@@ -33,6 +33,14 @@
       "rules": "schools/scmzu/rules.json",
       "pinyin": "zhongnanminzu",
       "pinned": false
+    },
+    {
+      "id": "wzbc",
+      "name": "温州商学院",
+      "builtin": false,
+      "rules": "schools/wzbc/rules.json",
+      "pinyin": "wenzhou",
+      "pinned": false
     }
   ]
 }

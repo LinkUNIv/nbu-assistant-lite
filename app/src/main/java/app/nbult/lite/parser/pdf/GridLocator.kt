@@ -66,6 +66,9 @@ internal object GridLocator {
         tuningLocal.set(params.tuning)
         try {
             val layout = params.layout
+            if (layout.pattern == LayoutSpec.Pattern.Daily) {
+                return LocateResult(locateByDays(fragments, params), emptyList())
+            }
             if (layout.cells.source == LayoutSpec.Cells.CellSource.Lines && rules.isNotEmpty()) {
                 locateByLines(fragments, rules, params)?.let { cells ->
                     return LocateResult(cells, emptyList(), viaLines = true)
@@ -77,6 +80,144 @@ internal object GridLocator {
         } finally {
             tuningLocal.remove()
         }
+    }
+
+    /** 星期标签：`星期一`…`星期日`（含 `星期天`）。 */
+    private val DAY_LABEL = Regex("^星期[一二三四五六日天]$")
+
+    /** 节次列：`1-2`、`9-12`。只认纯数字区间，避免误伤课名里的数字。 */
+    private val SECTION_TEXT = Regex("^\\d{1,2}\\s*[-~—]\\s*\\d{1,2}$")
+
+    /**
+     * 行式版式（温州商学院）：没有顶部表头，`星期一…` 纵向排左列，每天一段。
+     *
+     * 三个坑，都在样本上量出来的：
+     * 1. **星期标签是垂直居中的**，不在段首。所以不能"按标签切段"，只能先按节次回退切，
+     *    再用标签的中心位置把切多的段合并回去；
+     * 2. **节次也是垂直居中的**：一格排两门课时，`3-4` 在两门课中间。所以每门课按
+     *    "y 最近的节次"归属，而不是按顺序；
+     * 3. **页眉与课程行混排**（学年 / 姓名课表 / 学号），靠 [Region.rowRequires] 过滤。
+     */
+    private fun locateByDays(
+        fragments: List<TextFragment>,
+        params: PdfTableParams
+    ): List<Cell> {
+        val layout = params.layout
+        val out = mutableListOf<Cell>()
+        fragments.groupBy { it.page }.toSortedMap().forEach { (page, items) ->
+            val labels = items.filter { DAY_LABEL.matches(it.text.trim()) }
+                .sortedByDescending { it.y }
+            if (labels.isEmpty()) return@forEach
+            val sections = items.filter { SECTION_TEXT.matches(it.text.trim()) }
+                .sortedByDescending { it.y }
+            if (sections.isEmpty()) return@forEach
+
+            val body = items.filter { f ->
+                val text = f.text.trim()
+                !DAY_LABEL.matches(text) && !SECTION_TEXT.matches(text) && text !in layout.region.noise
+            }
+            // 一行 = 同一 y 上的若干片段（课名 + 详情）。按行过滤掉页眉
+            val rows = clusterByYTolerance(body, layout.rows.lineTolerance)
+                .filter { row ->
+                    layout.region.rowRequires.isBlank() ||
+                        row.any { it.text.trim().startsWith(layout.region.rowRequires) }
+                }
+            if (rows.isEmpty()) return@forEach
+
+            val aligned = partitionToLabels(rows, labels)
+            aligned.forEachIndexed { index, block ->
+                val day = weekdayOf(labels[index].text.trim()) ?: return@forEachIndexed
+                block.forEach { row ->
+                    val section = nearestSection(sections, row) ?: return@forEach
+                    val text = (listOf(section.text.trim()) + row.sortedBy { it.x }.map { it.text.trim() })
+                        .filter { it.isNotEmpty() }
+                        .joinToString("|")
+                    out.add(Cell(day, page, row.first().y, text))
+                }
+            }
+        }
+        return out
+    }
+
+    /** 同一 y（容差内）的片段归成一行，行内按 x 排序。 */
+    private fun clusterByYTolerance(
+        items: List<TextFragment>,
+        tolerance: Float
+    ): List<List<TextFragment>> {
+        val rows = mutableListOf<MutableList<TextFragment>>()
+        items.sortedByDescending { it.y }.forEach { f ->
+            val row = rows.lastOrNull()
+            if (row != null && abs(row.first().y - f.y) <= tolerance) row.add(f)
+            else rows.add(mutableListOf(f))
+        }
+        return rows.map { row -> row.sortedBy { it.x } }
+    }
+
+    /** 节次起始节；解析不出来时返回 null。 */
+    private fun sectionStart(text: String): Int? =
+        Regex("\\d{1,2}").find(text.trim())?.value?.toIntOrNull()
+
+    private fun nearestSection(sections: List<TextFragment>, row: List<TextFragment>): TextFragment? =
+        sections.minByOrNull { abs(it.y - row.first().y) }
+
+    /**
+     * 把行分成"每天一段"，段数等于星期标签数。
+     *
+     * 不能用"节次回退"切：跨天处的行离上一段的节次更近，会被误判成同一天（实测少切一段）。
+     * 也不能按标签位置硬切：**标签是段内垂直居中的**，在段首切会把上半段判给前一天。
+     *
+     * 这里用一维最优分段：把 n 行切成 k 段，使每段的行中心尽量贴近对应标签的 y。
+     * n 与 k 都是个位数到几十，O(k·n²) 足够，且不依赖任何节次假设。
+     */
+    private fun partitionToLabels(
+        rows: List<List<TextFragment>>,
+        labels: List<TextFragment>
+    ): List<List<List<TextFragment>>> {
+        val n = rows.size
+        val k = labels.size.coerceAtMost(n)
+        if (k <= 0) return emptyList()
+
+        val tops = rows.map { it.first().y }
+        val prefix = DoubleArray(n + 1)
+        for (i in 0 until n) prefix[i + 1] = prefix[i] + tops[i]
+
+        val inf = Double.MAX_VALUE
+        val cost = Array(k + 1) { DoubleArray(n + 1) { inf } }
+        val cut = Array(k + 1) { IntArray(n + 1) }
+        cost[0][0] = 0.0
+        for (g in 1..k) {
+            for (j in g..n) {
+                for (i in g - 1 until j) {
+                    if (cost[g - 1][i] == inf) continue
+                    val mean = (prefix[j] - prefix[i]) / (j - i)
+                    val c = cost[g - 1][i] + abs(mean - labels[g - 1].y)
+                    if (c < cost[g][j]) {
+                        cost[g][j] = c
+                        cut[g][j] = i
+                    }
+                }
+            }
+        }
+
+        val blocks = ArrayDeque<List<List<TextFragment>>>()
+        var j = n
+        for (g in k downTo 1) {
+            val i = cut[g][j]
+            blocks.addFirst(rows.subList(i, j))
+            j = i
+        }
+        return blocks.toList()
+    }
+
+    private fun weekdayOf(label: String): Int? = when (label.trim()) {
+        "星期一" -> 1
+        "星期二" -> 2
+        "星期三" -> 3
+        "星期四" -> 4
+        "星期五" -> 5
+        "星期六" -> 6
+        "星期日", "星期天" -> 7
+        else -> null
     }
 
     /** 按表头归列 +列内行聚类。 */

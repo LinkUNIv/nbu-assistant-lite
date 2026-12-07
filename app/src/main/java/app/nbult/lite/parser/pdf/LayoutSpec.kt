@@ -14,6 +14,14 @@ import org.json.JSONObject
  * 这一层只描述"格子从哪来"。
  */
 internal data class LayoutSpec(
+    /**
+     * 版式的组织方式。
+     *
+     * - [Pattern.Grid]（默认）：顶部一行星期表头，下面 7 列网格 —— 四所现有学校都是这种；
+     * - [Pattern.Daily]：没有顶部表头，`星期一…` 纵向排在左列、每天一段，
+     *   段内是「节次｜课名｜详情」。温州商学院属于这种。
+     */
+    val pattern: Pattern = Pattern.Grid,
     val columns: Columns = Columns(),
     val rows: Rows = Rows(),
     val region: Region = Region(),
@@ -37,6 +45,8 @@ internal data class LayoutSpec(
 
     enum class Edge { Left, Center }
 
+    enum class Pattern { Grid, Daily }
+
     /** 行：怎么把同一列里的文字聚成一格。 */
     data class Rows(
         /** 同列相邻片段的 y 差超过它才算新格子。实测行距 12pt、格间距 15.5pt。 */
@@ -54,7 +64,14 @@ internal data class LayoutSpec(
         /** 裁掉越过表格左边界的节次/时间前缀。 */
         val clipLeft: Boolean = true,
         /** 整段等于这些词就丢弃（学时统计之类）。 */
-        val noise: List<String> = emptyList()
+        val noise: List<String> = emptyList(),
+        /**
+         * 行式版式里"一行算不算课"的判据：该行必须有一段以它开头。
+         *
+         * 温商的页眉（学年、姓名课表、学号）与课程行混在一起，靠坐标分不开；
+         * 课程行必有「周数:」这一段，页眉没有 —— 用它最省事。
+         */
+        val rowRequires: String = ""
     )
 
     /** 格：格子从哪来，格内怎么合并。 */
@@ -96,6 +113,7 @@ internal data class LayoutSpec(
          * - `columnEdge` 只认 `"center"`，其余一律 `left`（包括拼错的）。
          */
         fun fromLegacy(params: PdfTableParams): LayoutSpec = LayoutSpec(
+            pattern = Pattern.Grid,
             columns = Columns(
                 anchor = params.columnAnchor,
                 edge = if (params.columnEdge == "center") Edge.Center else Edge.Left,
@@ -140,6 +158,7 @@ internal data class LayoutSpec(
             val multi = cells?.optJSONObject("multiCourse")
 
             return LayoutSpec(
+                pattern = if (json.optString("pattern") == "daily") Pattern.Daily else Pattern.Grid,
                 columns = Columns(
                     anchor = columns?.optString("anchor", "星期")?.takeIf { it.isNotBlank() } ?: "星期",
                     edge = if (columns?.optString("edge") == "center") Edge.Center else Edge.Left,
@@ -155,7 +174,8 @@ internal data class LayoutSpec(
                     clipLeft = region?.optBoolean("clipLeft", true) ?: true,
                     noise = region?.optJSONArray("noise")?.let { array ->
                         (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
-                    } ?: emptyList()
+                    } ?: emptyList(),
+                    rowRequires = region?.optString("rowRequires").orEmpty()
                 ),
                 cells = Cells(
                     source = if (cells?.optString("source") == "lines") {

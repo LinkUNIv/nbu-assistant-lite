@@ -1,5 +1,11 @@
+@file:SuppressLint("MissingPermission")
+
 package app.nbult.lite.data.notify
 
+import android.annotation.SuppressLint
+
+// 三处 notify() 之前都先查了 areNotificationsEnabled()，且整段包在 runCatching 里：
+// 权限被收回时最坏是记一条日志，不会崩。Lint 看不穿这层，按文件抑制。
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent

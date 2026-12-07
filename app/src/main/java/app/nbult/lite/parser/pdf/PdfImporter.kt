@@ -54,6 +54,11 @@ internal class PdfImporter(
         // 现在还靠文字聚类兜底。
         val pdfRules = emptyList<PdfRule>()
 
+        if (pdf.layout != null) {
+            // 迁移期两份写法可能并存：说清哪份生效，否则"改了没反应"根本无从查起
+            AppLog.log("Parse", "版式来源=layout（旧字段已忽略）")
+        }
+
         val result = PdfLayoutParser.parse(
             fragments,
             PdfTableParams(
@@ -69,7 +74,8 @@ internal class PdfImporter(
                 groupByCourseCode = pdf.groupByCourseCode,
                 dropAboveHeader = pdf.dropAboveHeader,
                 tuning = pdf.tuning,
-                weekSyntax = rules?.weekSyntax ?: app.nbult.lite.parser.WeekSyntax()
+                weekSyntax = rules?.weekSyntax ?: app.nbult.lite.parser.WeekSyntax(),
+                layoutOverride = pdf.layout
             ),
             rules = pdfRules
         )

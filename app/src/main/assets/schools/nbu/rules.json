@@ -77,6 +77,31 @@
       "cellRegex": "^(?:【(?<category>[^】]*)】)?(?<name>[0-9A-Za-z]{5,12}-[^\\[［]+?)\\s*[\\[［](?<code>[^\\]］]{1,8})[\\]］]\\s*(?<teacher>[^,，]*?(?:[,，][^,，]*?)*?)(?<weeks>(?:[1-9]|1[0-9]|20)[-—~]\\d{1,2}周(?:[（(][单双][)）])?),星期(?<day>\\d),(?<s1>\\d+)-(?<s2>\\d+)节[,，]?(?<room>.*)$",
       "tuning": {
         "courseStartMarker": "【(?:理论|实验|上机|实训|实践)】"
+      },
+      "layout": {
+        "columns": {
+          "anchor": "星期",
+          "edge": "left",
+          "skipBareAnchor": true
+        },
+        "rows": {
+          "gapPt": 14.0,
+          "lineTolerance": 3.5,
+          "headerPerPage": true,
+          "dropAboveHeader": false
+        },
+        "region": {
+          "clipLeft": true,
+          "noise": []
+        },
+        "cells": {
+          "source": "columns",
+          "merge": "none",
+          "multiCourse": {
+            "enabled": true,
+            "startMarker": "【(?:理论|实验|上机|实训|实践)】"
+          }
+        }
       }
     }
   },

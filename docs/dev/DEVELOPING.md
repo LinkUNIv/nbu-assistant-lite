@@ -493,3 +493,29 @@ app/src/main/assets/
 ```
 
 接着 `202611231735` 恢复为 18，日志回到 `自检 通过：scmzu 期望≥18 实得18`。
+
+## 新学校准入
+
+1. 必须带脱敏夹具 `pack-src/fixtures/<id>.tsv` 与 `pack-src/schools/<id>/selftest.json`；
+   调试面板自检通过（条数、必含、必不含）才算接入完成。
+2. 规则里**优先只写 `layout`**（四段声明）+ `cellRegex`，不再新增互斥布尔。
+   旧字段只为兼容存量，新学校别用。
+3. 新增学校声明的 `domains` 必须是 `edu.cn` 子域且 https —— 包被改也引不到别处。
+
+**自检不过不要靠改夹具过关**：夹具是真实版面，改它等于把问题藏起来。
+
+## 静态检查（0.40.4 起）
+
+```bash
+./gradlew :app:lintPreview        # 带 baseline，存量不报，只拦新增
+```
+
+`app/lint-baseline.xml` 是冻结的存量清单（87 条，多为 `UseKtx` / `AutoboxingStateCreation`）。
+**新增告警会让构建失败**，要么修掉，要么显式接受后再重新生成 baseline：
+
+```bash
+rm app/lint-baseline.xml && ./gradlew :app:lintPreview   # 第一次会失败，因为它生成了新 baseline
+./gradlew :app:lintPreview                              # 第二次通过
+```
+
+重新生成前先看清 diff —— 把基线当"消音器"用，等于把这一层关掉。

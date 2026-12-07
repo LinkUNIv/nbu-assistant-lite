@@ -97,6 +97,37 @@ class SchoolRulesTest {
         assertTrue(rules.capabilities.login)
     }
 
+    /** 取一份规则，并按需摘掉/替换 `layout` 段，避免依赖资产文件里写没写它。 */
+    private fun rulesJson(configure: (org.json.JSONObject) -> Unit): String {
+        val root = org.json.JSONObject(readAsset("schools/nbu/rules.json"))
+        val pdf = root.getJSONObject("importer").getJSONObject("pdf")
+        pdf.remove("layout")
+        configure(pdf)
+        return root.toString()
+    }
+
+    @Test
+    fun `layout 段存在时优先于旧开关`() {
+        // 迁移期两份写法会并存：新字段说"不要合并"，旧字段说"要合并"，必须按新的来
+        val json = rulesJson { pdf ->
+            pdf.put("namePrefixMerge", true)
+            pdf.put("layout", org.json.JSONObject("""{"cells": {"merge": "none"}}"""))
+        }
+        val ok = SchoolRules.parse(json) as SchoolRulesResult.Ok
+        val layout = ok.rules.importer.pdf?.layout
+        assertTrue("layout 没被读进来", layout != null)
+        assertTrue(
+            "旧开关盖住了新声明",
+            layout!!.cells.merge == app.nbult.lite.parser.pdf.LayoutSpec.Cells.Merge.None
+        )
+    }
+
+    @Test
+    fun `不写 layout 时保持为空_由旧字段推导`() {
+        val ok = SchoolRules.parse(rulesJson { }) as SchoolRulesResult.Ok
+        assertTrue(ok.rules.importer.pdf?.layout == null)
+    }
+
     @Test
     fun `schema 只要不高于支持版本即可读`() {
         // 允许低于当前版本：以后结构升到 2，老学校的 1 仍然能读，不必四校同时重发

@@ -45,8 +45,9 @@ internal object GridLocator {
      * 它只是表头角标，不是某一列。把它算进来会让锚点整体多一个，
      * 于是所有课都右移一天（周一被记成周二）—— 而且看上去"解析成功"，最难发现。
      */
-    private fun TextFragment.isColumnAnchor(anchor: String): Boolean {
+    private fun TextFragment.isColumnAnchor(anchor: String, skipBare: Boolean): Boolean {
         val text = this.text.trim()
+        if (!skipBare) return text.startsWith(anchor)
         return text.startsWith(anchor) && text != anchor
     }
 
@@ -64,7 +65,8 @@ internal object GridLocator {
     ): LocateResult {
         tuningLocal.set(params.tuning)
         try {
-            if (params.cellSource == "lines" && rules.isNotEmpty()) {
+            val layout = params.layout
+            if (layout.cells.source == LayoutSpec.Cells.CellSource.Lines && rules.isNotEmpty()) {
                 locateByLines(fragments, rules, params)?.let { cells ->
                     return LocateResult(cells, emptyList(), viaLines = true)
                 }
@@ -83,6 +85,7 @@ internal object GridLocator {
         params: PdfTableParams,
         warnings: MutableList<String>
     ): List<Cell> {
+        val layout = params.layout
         val cells = mutableListOf<Cell>()
         // 续表页没有表头：沿用上一页的列锚
         var anchors: List<Float> = emptyList()
@@ -90,7 +93,9 @@ internal object GridLocator {
         var headerY = Float.POSITIVE_INFINITY
 
         fragments.groupBy { it.page }.toSortedMap().forEach { (page, items) ->
-            val header = items.filter { it.isColumnAnchor(params.columnAnchor) }
+            val header = items.filter {
+                it.isColumnAnchor(layout.columns.anchor, layout.columns.skipBareAnchor)
+            }
             if (header.size >= 2) {
                 val sortedHeader = header.sortedBy { it.x }
                 anchors = sortedHeader.map { it.x }
@@ -99,7 +104,7 @@ internal object GridLocator {
                 anchorCenters = sortedHeader.map { it.x + halfWidth(it) }
                 // 表头之上的都是页眉（「报表打印页面」「XX 同学课表」），不能并进第一门课
                 headerY = sortedHeader.maxOf { it.y }
-            } else if (params.headerPerPage && anchors.isEmpty()) {
+            } else if (layout.rows.headerPerPage && anchors.isEmpty()) {
                 warnings.add("第 ${page + 1} 页没有表头，且此前也没读到表头，该页跳过")
                 AppLog.log("Parse", "第 ${page + 1} 页没有表头，且此前也没读到表头，该页跳过")
                 return@forEach
@@ -112,18 +117,22 @@ internal object GridLocator {
             val left = anchors.first() - step / 2f
 
             val rawBody = items.filter { f ->
-                !f.text.trim().startsWith(params.columnAnchor) &&
-                    f.text.trim() !in params.noiseDrop &&
-                    (!params.dropAboveHeader || f.y < headerY - 1f)
+                !f.text.trim().startsWith(layout.columns.anchor) &&
+                    f.text.trim() !in layout.region.noise &&
+                    (!layout.rows.dropAboveHeader || f.y < headerY - 1f)
             }
             // PDFBox 按**视觉行**取词：一行的起点若在「节次/时间」列，整段文字会从那里开始，
             // 中心点就落到星期一里，于是 "(08:00-08:45)  法律逻辑学[01]…" 被当成课名，
             // 后面缺教师与地点 → 正则不匹配 → 整门课丢掉（中南民大周一全空的成因）。
             // 处理：把越过表格左边界的前缀按字符宽度裁掉，剩下的部分重新归属。
-            val body = rawBody.mapNotNull { f -> clipToTableLeft(f, left) }
+            val body = if (layout.region.clipLeft) {
+                rawBody.mapNotNull { f -> clipToTableLeft(f, left) }
+            } else {
+                rawBody
+            }
 
             // 先归列，再在每列内按 y 聚类
-            val useCenter = params.columnEdge == "center"
+            val useCenter = layout.columns.edge == LayoutSpec.Edge.Center
             val right = anchors.last() + step / 2f
             body.groupBy { f ->
                 if (useCenter && anchorCenters.size == anchors.size) {
@@ -136,29 +145,29 @@ internal object GridLocator {
                 // 课程名可能被行距阈值切到上一块（民政样本里名字两行相隔 13.5pt，
                 // 而格子边界是 25.5pt，单靠阈值两边都不好过）。改成以「(n-m节)」行为锚点：
                 // 前面那些不含节次的块是**这门课名字的前半截**，并进来再解析。
-                if (params.groupByCourseCode) {
+                if (layout.cells.merge == LayoutSpec.Cells.Merge.CourseCode) {
                     // 以课号为边界重新归组：无论行距多大，一门课的所有行都跟着它的课号走
                     mergeByCourseCode(
-                        clusterRows(columnItems, params.rowGapPt, params.tuning.lineTolerance),
-                        Regex(params.tuning.courseCode)
+                        clusterRows(columnItems, layout.rows.gapPt, layout.rows.lineTolerance),
+                        Regex(layout.cells.courseCode)
                     ).forEach { row ->
                         cells.add(Cell(column + 1, page, row.y, row.text))
                     }
                     return@forEach
                 }
-                if (!params.namePrefixMerge) {
-                    clusterRows(columnItems, params.rowGapPt, params.tuning.lineTolerance).forEach { block ->
+                if (layout.cells.merge != LayoutSpec.Cells.Merge.NamePrefix) {
+                    clusterRows(columnItems, layout.rows.gapPt, layout.rows.lineTolerance).forEach { block ->
                         cells.add(Cell(column + 1, page, block.y, block.text))
                     }
                     return@forEach
                 }
-                val blocks = clusterRows(columnItems, params.rowGapPt, params.tuning.lineTolerance)
+                val blocks = clusterRows(columnItems, layout.rows.gapPt, layout.rows.lineTolerance)
                 // 只有"紧挨着"的前一块才算名字前半截；相隔一整个格子（约 25pt）的
                 // 那是上一门课的尾巴，绝不能并进来
-                val nearGap = params.rowGapPt * 1.6f
+                val nearGap = layout.rows.gapPt * 1.6f
                 var i = 0
                 while (i < blocks.size) {
-                    val marker = Regex(params.tuning.sectionMarker)
+                    val marker = Regex(layout.cells.sectionMarker)
                     if (!hasSectionMarker(blocks[i].text, marker)) { i++; continue }
                     // 从锚点往回看：只有"挨着"的无节次块才是名字前半截
                     val parts = ArrayDeque<String>()
@@ -242,7 +251,10 @@ internal object GridLocator {
             if (best >= 0) bucket[best].add(f)
         }
 
-        val anchors = fragments.filter { it.isColumnAnchor(params.columnAnchor) }.sortedBy { it.x }
+        val layout = params.layout
+        val anchors = fragments.filter {
+            it.isColumnAnchor(layout.columns.anchor, layout.columns.skipBareAnchor)
+        }.sortedBy { it.x }
         if (anchors.size < 2) return null
 
         val cells = mutableListOf<Cell>()

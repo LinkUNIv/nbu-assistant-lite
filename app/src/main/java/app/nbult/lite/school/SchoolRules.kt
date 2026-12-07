@@ -207,6 +207,7 @@ internal data class SchoolRules(
                     multiCourse = it.optBoolean("multiCourse", false),
                     groupByCourseCode = it.optBoolean("groupByCourseCode", false),
                     dropAboveHeader = it.optBoolean("dropAboveHeader", false),
+                    layout = app.nbult.lite.parser.pdf.LayoutSpec.parse(it.optJSONObject("layout")),
                     tuning = it.optJSONObject("tuning")?.let { t ->
                         PdfTuning(
                             lineTolerance = t.optDouble("lineTolerance", 3.5).toFloat(),
@@ -323,6 +324,13 @@ internal data class PdfImportParams(
     val groupByCourseCode: Boolean = false,
     /** 丢掉表头之上的页眉片段（中南民大：页眉会被并进第一门课）。 */
     val dropAboveHeader: Boolean = false,
+    /**
+     * 版式声明（0.40.3 起）。写了它就以它为准，上面那些开关全部忽略。
+     *
+     * 旧字段仍然保留解析，是为了"旧包不写 layout、行为不变"——
+     * 迁移期两份写法并存，哪份生效必须能从日志看出来。
+     */
+    val layout: app.nbult.lite.parser.pdf.LayoutSpec? = null,
     /** 解析器的细参数。默认值 = 代码里的原值，写进包只为了能不改 APK 调。 */
     val tuning: PdfTuning = PdfTuning()
 )

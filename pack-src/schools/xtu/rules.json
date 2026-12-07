@@ -73,7 +73,37 @@
         "实践学时",
         "理论学时",
         "讲座学时"
-      ]
+      ],
+      "layout": {
+        "columns": {
+          "anchor": "星期",
+          "edge": "left",
+          "skipBareAnchor": true
+        },
+        "rows": {
+          "gapPt": 14.0,
+          "lineTolerance": 3.5,
+          "headerPerPage": true,
+          "dropAboveHeader": false
+        },
+        "region": {
+          "clipLeft": true,
+          "noise": [
+            "调查学时",
+            "线上学时",
+            "上机学时",
+            "听力学时",
+            "实验学时",
+            "实践学时",
+            "理论学时",
+            "讲座学时"
+          ]
+        },
+        "cells": {
+          "source": "columns",
+          "merge": "none"
+        }
+      }
     }
   },
   "capabilities": {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
+import android.annotation.SuppressLint
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.nbult.lite.domain.AppClock
@@ -22,6 +23,13 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.LocalTime
 
+/**
+ * 预加载缓存：**故意**把 WebView 与宿主 View 放静态字段。
+ *
+ * 它在点名页退出时由 `release()` 清空，生命周期与"进入/离开点名"对齐；
+ * 改成实例/WeakReference 会让"返回再进入"必须重新加载整个 Nuxt 应用（数秒白屏）。
+ */
+@SuppressLint("StaticFieldLeak")
 internal object PreloadedPage {
     var web: WebView? = null
     var auth: NativeAuthentication? = null

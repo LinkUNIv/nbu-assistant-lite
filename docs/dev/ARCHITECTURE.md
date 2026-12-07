@@ -77,6 +77,17 @@ fragments ──GridLocator──> Cell(day, page, top, text) ──CellInterpre
 **为什么这么拆**：改版式（几何）和改字段规则（语义）是两类改动，混在 618 行里时，
 改一个字段也得先看懂坐标。0.40.3 的布局声明化只声明几何，语义继续吃 `cellRegex`。
 
+### 3.3 版式声明（0.40.3 起）
+
+几何参数不再散落在 6 个互斥开关里，而是四段声明：`columns` / `rows` / `region` / `cells`。
+
+- 规则写了 `layout`：整段以它为准，旧开关忽略（日志写「版式来源=layout」）。
+- 没写：由 `LayoutSpec.fromLegacy()` 从旧字段推导，行为与 0.40.2 完全一致。
+- 两处**有优先级**，迁移时最易写错：`groupByCourseCode` 优先于 `namePrefixMerge`；
+  `columnEdge` 只认 `"center"`，其余（含拼错）一律 `left`。
+
+**只声明几何，不声明语义**：`cellRegex` 仍在 `pdf` 顶层。边界是 0.40.2 定的，别往 `layout` 里塞正则语义。
+
 ---
 
 ## 4. 事实源与三个「作息」
@@ -127,7 +138,7 @@ fragments ──GridLocator──> Cell(day, page, top, text) ──CellInterpre
 读取顺序固定：**先查已落地的包，没有再读 assets**（`ResourcePackStore.readText`）。
 包内的算法与代码一律不生效——远程能改的只有参数与数据。
 
-### 5.1 内容分发原则（2026-11-14 定，**0.38.7 起已全部达成**）
+### 5.1 内容分发原则（2026-11-14 定，**0.38.7 起已全部达成**；0.40.0 起门槛默认抬到当版）
 
 > **新增学校、新增入口、校历/作息更新、栏目调整、发通知，一律只发资源包，APK 不动。**
 
@@ -201,4 +212,5 @@ fragments ──GridLocator──> Cell(day, page, top, text) ──CellInterpre
 | 课表怎么解析 | `parser/TimetableParser` → `FieldExtractor` / `WeekParser`；PDF 再走 `pdf/GridLocator` → `pdf/CellInterpreter` |
 | 数据表结构 | `data/db/Entities.kt`（DB 版本 8，6 张表） |
 | 什么能热更 | 本文第 5 节 + `data/pack/ResourcePackChecker.kt` |
+| 版式怎么声明 | `parser/pdf/LayoutSpec.kt`（columns / rows / region / cells） |
 | 网络能去哪 | `net/HostWhitelistInterceptor.kt`（白名单是唯一阀门） |

@@ -94,7 +94,9 @@ jobs:
           echo "NBULT_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
       - name: 测试与编译
-        run: ./gradlew --no-daemon --console=plain ":app:test${BUILD_VARIANT}UnitTest" ":app:assemble$BUILD_VARIANT"
+        # lint 带 baseline：存量问题冻结，只拦新引入的。
+        # 没有这一步，静态检查等于没人跑（0.40.4 之前 CI 只跑单测）。
+        run: ./gradlew --no-daemon --console=plain ":app:test${BUILD_VARIANT}UnitTest" ":app:lint$BUILD_VARIANT" ":app:assemble$BUILD_VARIANT"
 
       # 资产不会因为缺文件而报错，只会静默少打包 —— 0.37.20 就是这样把学校规则
       # 漏在了包外。这里断言关键资产真的在包里，缺了就让流水线红。

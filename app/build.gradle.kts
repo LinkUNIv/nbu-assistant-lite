@@ -51,13 +51,17 @@ android {
 
     defaultConfig {
         applicationId = "app.nbult.lite"
-        minSdk = 24
+        // 26 而非 24：代码大量使用 API 26 才有的能力（NotificationChannel、java.time 的部分方法、
+        // 正则命名分组走的 Matcher.start(String)）。Lint 报了 63 处 NewApi，根因是同一个 ——
+        // 名义支持 7.x，实际在 7.x 上多处会崩。抬到 8.0 比"脱糖 + 逐个补守卫"更彻底：
+        // 脱糖救不了 NotificationChannel，也救不了命名分组。
+        minSdk = 26
         targetSdk = 36
         // 版本号规则：主.次.修订；小改动只递增修订号
         // versionCode = 主*10000 + 次*100 + 修订，每版必须递增，保证可覆盖安装
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 4002
-        versionName = "0.40.2"
+        versionCode = 4004
+        versionName = "0.40.4"
         vectorDrawables.useSupportLibrary = true
         // 只保留手机实际会跑的架构。ML Kit 的 libmlkit_google_ocr_pipeline.so
         // 四个 ABI 合计 39MB，其中 x86/x86_64 在真机上永远加载不到，砍掉省 22MB。
@@ -75,6 +79,19 @@ android {
                     ?: signingValue("nbult.storePassword", "NBULT_STORE_PASSWORD")
             }
         }
+    }
+
+    lint {
+        // 存量问题冻结在 baseline 里，只为新代码把关 —— 否则一次 135 条没人看得完
+        baseline = file("lint-baseline.xml")
+        // 只查自己的代码：三方的 bouncycastle（pdfbox 依赖）里有 TrustAll 告警，
+        // 记进 baseline 会带上本机缓存路径，换台机器就匹配不上
+        checkDependencies = false
+        // 三方 jar 里的空 TrustManager 实现（bouncycastle，pdfbox 的依赖）会一直被报；
+        // 关掉这一项，免得 baseline 里挂着别人的代码
+        disable += "TrustAllX509TrustManager"
+        // 真出问题要拦住构建，不然"进 CI"等于只打印一行日志
+        abortOnError = true
     }
 
     buildTypes {

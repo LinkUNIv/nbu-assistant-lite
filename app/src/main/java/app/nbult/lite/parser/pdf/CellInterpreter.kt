@@ -71,8 +71,9 @@ internal object CellInterpreter {
             unmatched.add(UnmatchedCell(page, dayOfWeek, blockY, cellText.take(200)))
             return emptyList()
         }
-        val chunks = if (params.multiCourse) {
-            splitByCourseAnchors(cellText, params.tuning.roomTailChars, params.tuning.courseStartMarker)
+        val multi = params.layout.cells.multiCourse
+        val chunks = if (multi.enabled) {
+            splitByCourseAnchors(cellText, params.tuning.roomTailChars, multi.startMarker)
         } else {
             listOf(cellText)
         }

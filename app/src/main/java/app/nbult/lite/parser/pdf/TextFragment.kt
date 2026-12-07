@@ -72,5 +72,16 @@ internal data class PdfTableParams(
      */
     val dropAboveHeader: Boolean = false,
     /** 细参数（阈值与正则），来自资源包；默认值等于代码原值。 */
-    val tuning: app.nbult.lite.school.PdfTuning = app.nbult.lite.school.PdfTuning()
-)
+    val tuning: app.nbult.lite.school.PdfTuning = app.nbult.lite.school.PdfTuning(),
+    /**
+     * 资源包里的 `layout` 段。为 null 时由旧字段推导（[LayoutSpec.fromLegacy]）。
+     *
+     * 保留旧字段而不是直接替换，是为了"旧包不写新字段、行为不变"——
+     * 这条约定从 0.39.3 起就是资源包兼容的基础。
+     */
+    val layoutOverride: LayoutSpec? = null
+) {
+
+    /** 几何层统一从这里取参数，不再散读 6 个开关。 */
+    val layout: LayoutSpec get() = layoutOverride ?: LayoutSpec.fromLegacy(this)
+}

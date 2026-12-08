@@ -1,12 +1,12 @@
 {
-  "versionCode": 4000,
-  "versionName": "0.40.0",
+  "versionCode": 4004,
+  "versionName": "0.40.4",
   "applicationId": "app.nbult.lite.preview",
   "channel": "preview",
-  "apkUrl": "https://github.com/LinkUNIv/nbu-assistant-lite/releases/download/v0.40.0-Preview/nbu-assistant-lite-0.40.0-Preview.apk",
-  "sha256": "edf6f1f59fe2807aac19e4f8f2615441aed0ccc0a81a59454f9affe275bb04ba",
-  "size": 26560381,
-  "notes": "**提醒卡片重做，资源包只向上兼容**\n\n- 修复了「上课提醒」卡片的排版问题。\n- 课程提醒时间可使用滑杆调整。\n- 修复「提醒自检」返回页面错误的问题。\n- 资源包只向上兼容，用于后续的进一步维护。",
-  "generatedAt": 1796113087075,
-  "tag": "v0.40.0-Preview"
+  "apkUrl": "https://github.com/LinkUNIv/nbu-assistant-lite/releases/download/v0.40.4-Preview/nbu-assistant-lite-0.40.4-Preview.apk",
+  "sha256": "9aa5143ab1310188ee92505975f7f47891e0b312c3510da5dfdeb84053f9e161",
+  "size": 26540229,
+  "notes": "**课表按校隔离，PDF 相关功能优化，系统适配调优**\n\n**课表与多校**\n\n- 课表按学校隔离，导入不再互相覆盖；老数据自动归属当前学校。\n- 切到还没有课表的学校时，显示「导入课表」引导，不再显示「本周没有课程」。\n\n**PDF 导入**\n\n- PDF 文件导入解析调优。\n- 取词可切换文本层与识图，导入日志写明这次用的是哪一种。\n- 版式改成四段声明（列 / 行 / 区域 / 格），新学校优先只改 JSON；旧规则不写新字段时行为完全不变。\n\n**资源包**\n\n- 全新的资源包优化。\n\n**构建与检查**\n\n- 最低系统从 Android 7.0 提升到 8.0：此前在 7.x 上，发提醒、进点名与导入 PDF 都会崩。\n- Android Lint 纳入构建与流水线，存量告警冻结，只拦新引入的问题。",
+  "generatedAt": 1796702206274,
+  "tag": "v0.40.4-Preview"
 }
